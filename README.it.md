@@ -16,13 +16,15 @@
 Questo archivio contiene un benchmark prestazionale completo che confronta gli interi a precisione arbitraria nativi di Python (`int`) con la libreria GNU Multiple Precision Arithmetic (GMP), interfacciata tramite il modulo `gmpy2`.
 
 L'obiettivo è stabilire con precisione quando e come utilizzare `gmpy2` in computazioni matematiche su larga scala, valutando nello specifico le differenze tra:
-*   **Python int**: Nativo, immutabile.
-*   **gmpy2 mpz**: Ottimizzato in C, immutabile.
-*   **gmpy2 xmpz**: Ottimizzato in C, mutabile (permette la modifica della memoria in-place).
+1.  **Python int**: Nativo, immutabile.
+2.  **gmpy2 mpz**: Ottimizzato in C, immutabile.
+3.  **gmpy2 xmpz**: Ottimizzato in C, mutabile (permette la modifica della memoria in-place).
 
 ## Metodologia
 
-Per garantire l'affidabilità statistica ed eliminare le interferenze dei processi in background del sistema operativo, ogni singolo punto dati di questo benchmark è il risultato di 10.000 esecuzioni indipendenti. I tempi di esecuzione sono stati misurati tramite `time.perf_counter()` e visualizzati utilizzando la stima della densità di kernel (KDE) per illustrare la distribuzione e la stabilità dei risultati.
+Ogni punto dati si basa su 10.000 campioni e i valori riportati sotto sono mediane. Le singole moltiplicazioni (Test 1) sono troppo brevi per essere cronometrate una alla volta, quindi ogni campione misura un blocco di ripetizioni con `timeit` e divide per il loro numero. I Test 2 e 3 cronometrano con `time.perf_counter()` dei cicli dentro funzioni, eseguendo i tre tipi in ordine casuale. Le distribuzioni sono mostrate con la stima della densità di kernel (KDE).
+
+I risultati sono stati misurati su una macchina virtuale Linux condivisa in cloud (Python 3.13, gmpy2 2.3.2). La macchina alternava uno stato più veloce e uno più lento, perciò le curve dei Test 2 e 3 hanno più di un picco. Su altri computer i tempi assoluti saranno diversi.
 
 ## Risultati
 
@@ -31,21 +33,36 @@ Verifica il tempo di esecuzione della moltiplicazione di due numeri con un numer
 
 ![Test 1: Crossover Point](./results/test_1.png)
 
-**Conclusione:** Python nativo è più veloce per numeri inferiori a 100 cifre a causa del sovraccarico di comunicazione (overhead) della C-API. Per numeri che superano le 1.000 cifre, l'uso di `gmpy2` diventa strettamente necessario per ottenere prestazioni ottimali.
+| Cifre | Python int | gmpy2 mpz | int / mpz |
+|---:|---:|---:|---:|
+| 10 | 49 ns | 45 ns | 1,1x |
+| 30 | 37 ns | 30 ns | 1,2x |
+| 100 | 182 ns | 84 ns | 2,2x |
+| 300 | 1,09 µs | 289 ns | 3,8x |
+| 1.000 | 9,23 µs | 1,62 µs | 5,7x |
+| 3.000 | 40,5 µs | 6,98 µs | 5,8x |
+| 10.000 | 435 µs | 58,5 µs | 7,4x |
+| 100.000 | 13,4 ms | 1,16 ms | 11,6x |
+
+**Conclusione:** Con gli operandi già convertiti, la moltiplicazione `mpz` qui non è mai risultata più lenta di quella `int`. La differenza è piccola fino a qualche decina di cifre e cresce con la dimensione. Il costo della conversione tra `int` e `mpz` non è misurato.
 
 ### 2. Accumulo e Stress della Memoria
 Verifica un ciclo `for` standard che esegue 500.000 addizioni semplici (`+= 1`) partendo da zero.
 
 ![Test 2: Memory Stress Test](./results/test_2.png)
 
-**Conclusione:** Per cicli semplici in cui i valori numerici rimangono relativamente contenuti, la gestione nativa degli interi di Python supera in efficacia `gmpy2`. Tra i tipi di dato GMP, la variante mutabile `xmpz` offre prestazioni nettamente superiori rispetto a `mpz` poiché evita la riallocazione continua degli oggetti in memoria.
+Mediane: `int` 11,9 ms, `xmpz` 14,3 ms, `mpz` 19,9 ms.
+
+**Conclusione:** Per cicli semplici su valori piccoli, `int` nativo è il più veloce. Tra i tipi GMP, il mutabile `xmpz` è circa 1,4 volte più veloce di `mpz` perché non crea un nuovo oggetto a ogni passo. Il costo del ciclo è incluso in tutti e tre i tempi.
 
 ### 3. Scalabilità Algoritmica (Fattoriale Iterativo)
-Verifica il calcolo di 20000! attraverso un ciclo di moltiplicazione iterativo, simulando carichi di lavoro algoritmici intensivi in cui sia il numero di iterazioni sia la dimensione delle variabili crescono drasticamente.
+Verifica il calcolo di 20000! attraverso un ciclo di moltiplicazione iterativo, in cui il numero diventa grande ma a ogni passo viene moltiplicato per un intero piccolo.
 
 ![Test 3: Iterative Factorial](./results/test_3.png)
 
-**Conclusione:** `gmpy2 xmpz` si attesta come la struttura dati ottimale per operazioni matematiche sequenziali massive. Coniuga gli algoritmi di moltiplicazione in C altamente ottimizzati con mutazioni di memoria in-place, superando ampiamente sia `mpz` sia il tipo `int` nativo di Python.
+Mediane: `xmpz` 27,9 ms, `mpz` 30,3 ms, `int` 75,2 ms.
+
+**Conclusione:** Entrambi i tipi GMP sono circa 2,5-2,7 volte più veloci di `int`. `xmpz` è solo circa l'8% più veloce di `mpz`. Questo test moltiplica un numero grande per uno piccolo, quindi non dice nulla sugli algoritmi di GMP per moltiplicare due numeri grandi (vedi Test 1).
 
 ## Requisiti
 
@@ -55,10 +72,10 @@ pip install -r requirements.txt
 ```
 
 Il comando installerà le seguenti librerie, oltre alle loro dipendenze
-*   `gmpy2`
-*   `pandas`
-*   `seaborn`
-*   `matplotlib`
+1.  `gmpy2`
+2.  `pandas`
+3.  `seaborn`
+4.  `matplotlib`
 
 ## Licenza
 
